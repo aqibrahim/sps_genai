@@ -4,8 +4,8 @@
 
 ## What was asked
 
-1. **Practice: post-training with RL.** Use reinforcement learning to post-train the model from the Module 9 class activity (GPT-2 fine-tuned for question answering) so that it answers in a chosen format, using the training algorithm from Module 11; commit the code to GitHub.
-2. **Theory: reinforcement learning.** Submitted as a PDF on Canvas.
+1. **Practice: Post-Training with RL.** Use reinforcement learning to post-train the model from the Module 9 class activity (GPT-2 fine-tuned for question answering) so that it answers in a chosen format, using the training algorithm from Module 11; commit the code to GitHub.
+2. **Theory: Reinforcement Learning** (Questions 1 and 2). Submitted as a PDF on Canvas, numbered as in the assignment.
 
 **The format taught with RL:** every answer must
 
@@ -63,7 +63,7 @@ Decoding is greedy by default, as in the activity; `temperature` switches to sam
 
 ---
 
-## Part 1a: Fine-tuning GPT-2 for question answering (Module 9 class activity)
+## 1 Practice, step A: Fine-tuning GPT-2 for question answering (Module 9 Class Activity)
 
 This is the model that RL post-trains, so it was built first, following the activity's four steps.
 
@@ -75,7 +75,7 @@ This is the model that RL post-trains, so it was built first, following the acti
 - English text without anonymization placeholders;
 - question ≤ 40 tokens, answer ≤ 80 tokens (short answers, so the model also learns to *stop*).
 
-Result: **2,000 training pairs, 200 held-out test pairs**, and 800 further questions kept aside as prompts for RL (Part 1b), which never appear in fine-tuning.
+Result: **2,000 training pairs, 200 held-out test pairs**, and 800 further questions kept aside as prompts for RL (step B), which never appear in fine-tuning.
 
 ### Step 2: Tokenize, and load the base model
 
@@ -115,7 +115,7 @@ Two caveats: GPT-2 small often gets facts wrong (cane toads are native to Centra
 
 ---
 
-## Part 1b: RL post-training (Assignment 5)
+## 1 Practice, step B: Post-training with RL (Assignment 5)
 
 ### The problem as reinforcement learning
 
