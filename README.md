@@ -1,20 +1,22 @@
-# SPS GenAI API – Assignments 1–4
+# SPS GenAI API – Assignments 1–5
 
 [![CI](https://github.com/aqibrahim/sps_genai/actions/workflows/ci.yml/badge.svg)](https://github.com/aqibrahim/sps_genai/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
-![Tests: 46 passing](https://img.shields.io/badge/tests-77%20passing-brightgreen)
+![Tests: 93 passing](https://img.shields.io/badge/tests-93%20passing-brightgreen)
 ![Docker](https://img.shields.io/badge/docker-x86--64%20%7C%20arm64-blue)
 
 **Author:** Aqib Rahim · **Course:** Applied Generative AI
 
 **Verified on every push:** GitHub Actions runs the full test suite and builds the Docker image on x86-64 Linux, starts the container and queries the endpoints of every assignment (see [Continuous integration](#continuous-integration)). The image was also built and tested on Apple Silicon (arm64).
 
-A FastAPI service with seven models:
+A FastAPI service with nine models:
 
 | Model | What it does | Source |
 | --- | --- | --- |
-| **Diffusion model** | Generates CIFAR-10-style images by reverse diffusion (U-Net, DDIM) | Module 8 → **Assignment 4 (new)** |
-| **Energy-based model** | Generates CIFAR-10-style images by Langevin dynamics on a learned energy | Module 8 → **Assignment 4 (new)** |
+| **GPT-2, RL post-trained** | Answers questions in a fixed format ("This is a great question … Let me know if you have any other questions.") learned with reinforcement learning | Module 11 → **Assignment 5 (new)** |
+| **GPT-2, fine-tuned** | Answers questions (GPT-2 fully fine-tuned on Nectar question-answer pairs) | Module 9 class activity (new) |
+| **Diffusion model** | Generates CIFAR-10-style images by reverse diffusion (U-Net, DDIM) | Module 8 → Assignment 4 |
+| **Energy-based model** | Generates CIFAR-10-style images by Langevin dynamics on a learned energy | Module 8 → Assignment 4 |
 | **LSTM text generator** | Generates text in the style of *The Count of Monte Cristo* | Module 6/7 activity (new) |
 | **MNIST GAN** | Generates new hand-written digits from random noise | Module 6 → Assignment 3 |
 | **CIFAR-10 CNN classifier** | Classifies an uploaded image into one of 10 CIFAR-10 classes | Module 4 → Assignment 2 |
@@ -29,6 +31,7 @@ Each assignment builds on the same API, so they share one repository. Every assi
 
 | Assignment | Topic | New endpoints | Details and results | Snapshot |
 | --- | --- | --- | --- | --- |
+| **Assignment 5** | RL post-training of the fine-tuned GPT-2 to answer in a chosen format | `POST /generate_with_llm` (Module 9), `POST /generate_with_rl`, `POST /llm/compare`, `GET /llm/info` | [docs/ASSIGNMENT_5.md](docs/ASSIGNMENT_5.md) | [`assignment-5`](https://github.com/aqibrahim/sps_genai/tree/assignment-5) |
 | **Assignment 4** | Diffusion and energy-based models (CIFAR-10), LSTM text generator | `GET`/`POST /diffusion/generate`, `GET`/`POST /ebm/generate`, `POST /generate_with_rnn`, `/diffusion/info`, `/ebm/info` | [docs/ASSIGNMENT_4.md](docs/ASSIGNMENT_4.md) | [`assignment-4`](https://github.com/aqibrahim/sps_genai/tree/assignment-4) |
 | **Assignment 3** | GAN digit generator (MNIST) | `GET /gan/generate` (PNG), `POST /gan/generate` (JSON), `GET /gan/info` | [docs/ASSIGNMENT_3.md](docs/ASSIGNMENT_3.md) | [`assignment-3`](https://github.com/aqibrahim/sps_genai/tree/assignment-3) |
 | **Assignment 2** | CNN image classifier (CIFAR-10) | `POST /classify`, `GET /classify/classes` | [docs/ASSIGNMENT_2.md](docs/ASSIGNMENT_2.md) | [`assignment-2`](https://github.com/aqibrahim/sps_genai/tree/assignment-2) |
@@ -49,12 +52,35 @@ docker build -t sps-genai .
 docker run -p 8000:80 sps-genai
 ```
 
-- The first build takes several minutes (it downloads Python, CPU-only PyTorch, spaCy and the `en_core_web_md` model). The trained CNN and GAN weights are already in `models/`, so no training is needed.
+- The first build takes several minutes (it downloads Python, CPU-only PyTorch, spaCy, the `en_core_web_md` model and the two trained GPT-2 models, about 500 MB, from this repository's [GitHub release](https://github.com/aqibrahim/sps_genai/releases/tag/llm-models-v1)). The other trained weights are already in `models/`, so no training is needed.
 - The server is ready when the log shows: `Uvicorn running on http://0.0.0.0:80`
 - Open **http://127.0.0.1:8000/docs** in a browser.
 - Stop the server with **Ctrl+C**.
 
 The container listens on port 80 internally; `-p 8000:80` maps it to port 8000 on your machine. The image works on both Intel/AMD (x86_64) and Apple Silicon (arm64) machines.
+
+---
+
+## Assignment 5: Post-training GPT-2 with reinforcement learning
+
+The GPT-2 model fine-tuned for question answering in the Module 9 class activity (`POST /generate_with_llm`) is post-trained with **reinforcement learning** so that every answer starts with **"This is a great question"** and ends with **"Let me know if you have any other questions."** (`POST /generate_with_rl`).
+
+| | |
+| --- | --- |
+| Algorithm (Module 11) | REINFORCE with the GRPO group baseline (4 sampled answers per question, advantages normalized within the group) and a KL penalty to the fine-tuned model, after a brief DeepSeek-R1-style cold start on the model's own answers |
+| Reward | Rule-based verifier (`format_check`): partial credit for each phrase, a bonus for the exact format, penalties for empty or looping answers; plus a rule that keeps the fine-tuned model's refusals |
+| Result (100 held-out questions) | Format followed **0% → 93%**; 98% of the fine-tuned model's refusals kept |
+
+![RL training curves](docs/screenshots/llm_rl_training_curves.png)
+
+```bash
+curl -X POST http://127.0.0.1:8000/generate_with_rl -H "Content-Type: application/json" \
+  -d '{"start_word": "How many engines does a canoe have?", "length": 100}'
+curl -X POST http://127.0.0.1:8000/llm/compare -H "Content-Type: application/json" \
+  -d '{"start_word": "How many engines does a canoe have?", "length": 100}'
+```
+
+The fine-tuning steps, the verifier, the algorithm, results and examples, and what went wrong along the way (two cases of reward hacking and how the reward was fixed): **[docs/ASSIGNMENT_5.md](docs/ASSIGNMENT_5.md)**.
 
 ---
 
@@ -246,6 +272,11 @@ Any PNG or JPEG of any size works. Uploaded images are shrunk to 32×32 and upsc
 
 ## Verified results
 
+**Assignment 5:** on the 100 held-out questions, the RL model follows the format in 93% of answers (the fine-tuned model: 0%) and keeps 98% of its refusals. CI builds the Docker image, starts it and checks that `POST /generate_with_rl` answers in the format. Example from the RL model:
+
+> **Q:** hi, I'm studyng MySQL. And would you help me?
+> **A:** This is a great question! I'm really looking forward to learning about MySQL! I'd be happy to help you with any questions you have. Let me know if you have any other questions.
+
 **Assignment 3:** `GET /gan/generate?num_images=16&seed=42`, served from the Docker container, returns 16 generated digits:
 
 ![GET /gan/generate in Swagger](docs/screenshots/gan_get_swagger.png)
@@ -258,7 +289,7 @@ Any PNG or JPEG of any size works. Uploaded images are shrunk to 32×32 and upsc
 
 ![POST /embedding response](docs/screenshots/embedding_response.png)
 
-Full results and screenshots: **[Assignment 4](docs/ASSIGNMENT_4.md)** · **[Assignment 3](docs/ASSIGNMENT_3.md)** · **[Assignment 2](docs/ASSIGNMENT_2.md)** · **[Assignment 1](docs/ASSIGNMENT_1.md)**.
+Full results and screenshots: **[Assignment 5](docs/ASSIGNMENT_5.md)** · **[Assignment 4](docs/ASSIGNMENT_4.md)** · **[Assignment 3](docs/ASSIGNMENT_3.md)** · **[Assignment 2](docs/ASSIGNMENT_2.md)** · **[Assignment 1](docs/ASSIGNMENT_1.md)**.
 
 ---
 
@@ -325,6 +356,10 @@ Expected (output is random, so it varies each call): `{"generated_text": "the co
 | GET | `/embedding/{word}` | word in the URL | same as `POST /embedding` |
 | POST | `/similarity` | `{"word1": "king", "word2": "queen"}` | cosine similarity between the two word vectors |
 | GET | `/diffusion/generate` | query `num_images` (1–64), `steps` (5–1000, default 50), `seed`, `scale` | PNG grid of diffusion samples |
+| POST | `/generate_with_llm` | `{"start_word": "How long do camels live for?", "length": 100}` | `generated_text`: the fine-tuned GPT-2's answer (Module 9 activity) |
+| POST | `/generate_with_rl` | same as `/generate_with_llm` | `generated_text` from the RL model, plus `format_check` (the verifier's score: `follows_format`, `starts_correctly`, `ends_correctly`, `reward`) |
+| POST | `/llm/compare` | same as `/generate_with_llm` | the answers before RL and after RL side by side, each with `format_check` |
+| GET | `/llm/info` | – | base model, parameter count, prompt template and required format |
 | POST | `/diffusion/generate` | `{"num_images": 9, "steps": 50, "seed": 42}` | `image_base64` (PNG) |
 | GET | `/ebm/generate` | query `num_images`, `steps` (Langevin, default 200), `step_size`, `seed`, `scale` | PNG grid of Langevin samples |
 | POST | `/ebm/generate` | `{"num_images": 9, "seed": 42}` | `image_base64`, `energy_before`, `energy_after` and their means |
@@ -353,6 +388,7 @@ Expected (output is random, so it varies each call): `{"generated_text": "the co
 - **Bigram model** (`app/bigram_model.py`): tokenizes a small corpus, counts word pairs, and converts them to conditional probabilities P(next word | current word). Generation samples each next word from those probabilities, stopping early if a word has no known continuation.
 - **CNN classifier** (`helper_lib/`, `app/image_classifier.py`): the Module 4 helper library holds the data loading, model definitions, training loop and evaluation. `train_cifar10.py` uses it to train the Assignment 2 CNN; the API loads the saved weights once at startup and runs inference on uploaded images.
 - **GAN generator** (`helper_lib/`, `app/main.py`): `main.py` imports `Generator` and `Discriminator` from `helper_lib.model`, builds them with the Assignment 3 architecture, and loads the trained weights at startup; `helper_lib/generator.py` samples digits and turns them into PNG grids. In the same way, `main.py` builds the Assignment 2 `CNN` from `helper_lib.model` and passes it to `app/image_classifier.py` for preprocessing and prediction.
+- **GPT-2 question answering** (`helper_lib/llm.py`, `app/main.py`): `main.py` loads both GPT-2 models with `AutoModelForCausalLM.from_pretrained` at startup. `helper_lib/llm.py` holds the Module 9 fine-tuning code (data, training loop, perplexity, generation), the rule-based verifier used as the RL reward, and the RL training loop (sampling a group of answers per question, GRPO advantages, KL penalty to the fine-tuned model).
 - **API** (`app/main.py`): FastAPI routes with Pydantic request models for input validation.
 
 PyTorch is installed from the official CPU-only index on Linux (inside Docker), which keeps the image smaller and needs no GPU on the grader's machine; macOS and Windows use the regular PyPI build. The spaCy model is pinned as a dependency in `pyproject.toml` and locked in `uv.lock`, so `uv sync` (and the Docker build) installs it automatically. No separate `python -m spacy download` step is needed.
@@ -365,11 +401,12 @@ PyTorch is installed from the official CPU-only index on Linux (inside Docker), 
 sps_genai/
 ├── app/
 │   ├── __init__.py
-│   ├── main.py              # FastAPI app: builds CNN, Generator, Discriminator from helper_lib; endpoints
+│   ├── main.py              # FastAPI app: builds the helper_lib models, loads both GPT-2 models; endpoints
 │   ├── image_classifier.py  # CIFAR-10 preprocessing and prediction (Assignment 2)
 │   ├── embedding_model.py   # spaCy word-embedding model (Assignment 1)
 │   └── bigram_model.py      # Bigram text generator (Module 3)
 ├── helper_lib/              # Reusable neural-network library (Module 4)
+│   ├── llm.py               # GPT-2 fine-tuning (Module 9), format verifier and RL post-training (A5)
 │   ├── data_loader.py       # CIFAR-10 and MNIST loaders and transforms
 │   ├── model.py             # FCNN, CNN (A2), EnhancedCNN, VAE, GAN (A3), UNet/DiffusionModel, EnergyModel (A4), LSTM
 │   ├── trainer.py           # Training loops (classifier and GAN)
@@ -380,8 +417,12 @@ sps_genai/
 ├── models/
 │   ├── gan_generator.pth    # Trained GAN generator (and discriminator, metrics)
 │   ├── cifar10_cnn.pth      # Trained CNN weights
-│   └── cifar10_cnn_metrics.json
+│   ├── cifar10_cnn_metrics.json
+│   └── llm_*.json           # GPT-2 fine-tuning and RL metrics, held-out questions, before/after answers
 ├── sample_images/           # One CIFAR-10 test image per class
+├── train_llm_sft.py         # Fine-tunes GPT-2 on Nectar question answering (Module 9 activity)
+├── train_llm_rl.py          # RL post-training of the fine-tuned GPT-2 (Assignment 5)
+├── scripts/download_llm_models.sh # Downloads the trained GPT-2 models from the GitHub release
 ├── train_diffusion_cifar10.py # Trains the diffusion model (Assignment 4)
 ├── train_ebm_cifar10.py     # Trains the energy-based model (Assignment 4)
 ├── train_lstm_text.py       # Trains the LSTM text generator (Module 6/7 activity)
@@ -389,12 +430,12 @@ sps_genai/
 ├── train_cifar10.py         # Trains the CNN and saves it to models/
 ├── evaluate_cifar10.py      # Per-class accuracy and confusion matrix
 ├── tests/                   # pytest: architecture, helper library, API endpoints
-├── .github/workflows/ci.yml # CI: tests + Docker build and API checks on every push
+├── .github/workflows/       # CI (tests, Docker build, API checks); GPT-2 fine-tuning and RL training runs
 ├── Dockerfile
 ├── pyproject.toml           # Dependencies (CPU-only PyTorch on Linux/Docker)
 ├── uv.lock
 ├── probability_solutions.py # Assignment 1 Part 2 calculation checks
-├── docs/                    # ASSIGNMENT_1/2/3/4.md, screenshots
+├── docs/                    # ASSIGNMENT_1/2/3/4/5.md, screenshots
 └── README.md
 ```
 
@@ -402,7 +443,7 @@ sps_genai/
 
 ## Automated tests
 
-The `tests/` folder (77 tests, **all passing**) checks the CNN (Assignment 2) and the GAN generator and discriminator (Assignment 3) layer by layer against the assignment specs, the helper library, and every API endpoint (including error cases):
+The `tests/` folder (93 tests, **all passing**) checks the CNN (Assignment 2) and the GAN generator and discriminator (Assignment 3) layer by layer against the assignment specs, the GPT-2 fine-tuning, the RL reward and RL step (Assignment 5, [`tests/test_llm.py`](tests/test_llm.py)), the helper library, and every API endpoint (including error cases):
 
 ```bash
 uv run --with pytest pytest -v
@@ -418,8 +459,8 @@ uv run --with pytest pytest -v
 
 | Job | What it checks |
 | --- | --- |
-| **Tests (pytest)** | Installs the exact locked dependencies (`uv sync --frozen`) and runs all 77 tests |
-| **Docker build and API check** | Builds the Docker image from scratch, starts the container, and queries `POST /embedding` (A1), `POST /generate` (Module 3), `POST /classify` with `sample_images/cat.png` (A2), and `GET`/`POST /gan/generate` (A3); fails if any endpoint does not return a valid response |
+| **Tests (pytest)** | Installs the exact locked dependencies (`uv sync --frozen`) downloads the trained GPT-2 models and runs all 93 tests |
+| **Docker build and API check** | Builds the Docker image from scratch, starts the container, and queries `POST /embedding` (A1), `POST /generate` (Module 3), `POST /classify` with `sample_images/cat.png` (A2), and `GET`/`POST /gan/generate` (A3), the A4 generators, and `POST /generate_with_llm`, `POST /generate_with_rl` and `POST /llm/compare` (A5, checking that the RL answer follows the format); fails if any endpoint does not return a valid response |
 
 Results: [Actions tab](https://github.com/aqibrahim/sps_genai/actions/workflows/ci.yml). The Docker job also saves the generated digit grid as a downloadable artifact.
 
@@ -447,5 +488,6 @@ Then open http://127.0.0.1:8000/docs.
 | `port is already allocated` | Port 8000 is in use. Run on another port: `docker run -p 8001:80 sps-genai`, then open http://127.0.0.1:8001/docs |
 | Page doesn't load right after `docker run` | Wait for the `Uvicorn running` log line; the spaCy model takes a few seconds to load. |
 | `/gan/generate` returns 503 | `models/gan_generator.pth` is missing. Run `uv run python train_gan_mnist.py`, then rebuild the Docker image. |
+| `/generate_with_llm` or `/generate_with_rl` returns 503 | The GPT-2 models were not downloaded. Run `bash scripts/download_llm_models.sh` (or rebuild the Docker image, which downloads them). |
 | `/classify` returns 503 | `models/cifar10_cnn.pth` is missing. Run `uv run python train_cifar10.py`, then rebuild the Docker image. |
 | `"in_vocabulary": false` | The word isn't in spaCy's vocabulary. Try a common English word such as `king`, `apple` or `computer`. |
