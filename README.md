@@ -277,6 +277,10 @@ Any PNG or JPEG of any size works. Uploaded images are shrunk to 32×32 and upsc
 > **Q:** hi, I'm studyng MySQL. And would you help me?
 > **A:** This is a great question! I'm really looking forward to learning about MySQL! I'd be happy to help you with any questions you have. Let me know if you have any other questions.
 
+`POST /generate_with_rl` served from the Docker container, with the verifier's `format_check`:
+
+![POST /generate_with_rl in Swagger](docs/screenshots/a5_generate_with_rl.png)
+
 **Assignment 3:** `GET /gan/generate?num_images=16&seed=42`, served from the Docker container, returns 16 generated digits:
 
 ![GET /gan/generate in Swagger](docs/screenshots/gan_get_swagger.png)
