@@ -1,7 +1,7 @@
 [project]
 name = "sps-genai"
-version = "0.2.0"
-description = "FastAPI service: bigram text generation, spaCy word embeddings (A1), CIFAR-10 CNN classifier (A2)"
+version = "0.5.0"
+description = "FastAPI generative AI service: embeddings (A1), CNN (A2), GAN (A3), diffusion and EBM (A4), GPT-2 with RL post-training (A5)"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -12,6 +12,7 @@ dependencies = [
     "torch>=2.5.0",
     "torchvision>=0.20.0",
     "pillow>=10.0",
+    "transformers>=4.45",
 ]
 
 [tool.uv.sources]

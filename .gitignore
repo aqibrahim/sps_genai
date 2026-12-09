@@ -6,3 +6,7 @@ __pycache__/
 .vscode/
 # CIFAR-10 download (~170 MB), recreated by train_cifar10.py
 data/
+# GPT-2 models (~250 MB each): published as GitHub release assets, see scripts/download_llm_models.sh
+models/gpt2_sft/
+models/gpt2_rl/
+llm_out/

@@ -1,4 +1,4 @@
-"""Model definitions. get_model() returns one of: FCNN, CNN, EnhancedCNN, VAE, GAN, Diffusion, EBM, LSTM."""
+"""Model definitions. get_model() returns one of: FCNN, CNN, EnhancedCNN, VAE, GAN, Diffusion, EBM, LSTM, GPT2."""
 import math
 
 import torch
@@ -411,7 +411,7 @@ _MODELS = {"FCNN": FCNN, "CNN": CNN, "EnhancedCNN": EnhancedCNN, "VAE": VAE, "GA
 
 
 def get_model(model_name, num_classes=10):
-    if model_name not in _MODELS:
+    if model_name not in _MODELS and model_name != "GPT2":
         raise ValueError(f"Unknown model '{model_name}'. Choose one of: {list(_MODELS)}")
     if model_name == "VAE":
         return VAE()
@@ -419,6 +419,9 @@ def get_model(model_name, num_classes=10):
         model = GAN()
         model.apply(init_gan_weights)
         return model
+    if model_name == "GPT2":  # Module 9 activity: the pre-trained "base model" from Hugging Face
+        from transformers import AutoModelForCausalLM
+        return AutoModelForCausalLM.from_pretrained("openai-community/gpt2")
     if model_name == "LSTM":
         return LSTMLanguageModel(vocab_size=10000)
     if model_name == "EBM":
