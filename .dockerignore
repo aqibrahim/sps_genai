@@ -14,3 +14,6 @@ train_gan_mnist.py
 train_diffusion_cifar10.py
 train_ebm_cifar10.py
 train_lstm_text.py
+train_llm_sft.py
+train_llm_rl.py
+scripts

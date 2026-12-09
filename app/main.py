@@ -7,6 +7,7 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from PIL import UnidentifiedImageError
 from pydantic import BaseModel, Field
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from app.bigram_model import BigramModel
 from app.embedding_model import EmbeddingModel
@@ -29,10 +30,11 @@ from helper_lib.model import (
     LSTMLanguageModel,
     UNet,
 )
+from helper_lib.llm import END_PHRASE, START_PHRASE, format_check, generate_answer
 from helper_lib.text import Vocabulary
 from helper_lib.utils import load_model
 
-app = FastAPI(title="SPS GenAI API", version="4.0.0")
+app = FastAPI(title="SPS GenAI API", version="5.0.0")
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 CNN_PATH = MODELS_DIR / "cifar10_cnn.pth"
@@ -41,6 +43,8 @@ GAN_DISCRIMINATOR_PATH = MODELS_DIR / "gan_discriminator.pth"
 DIFFUSION_PATH = MODELS_DIR / "diffusion_unet.pth"
 EBM_PATH = MODELS_DIR / "ebm.pth"
 LSTM_PATH = MODELS_DIR / "lstm_text.pth"
+LLM_SFT_DIR = MODELS_DIR / "gpt2_sft"   # downloaded from the GitHub release when the Docker image is built
+LLM_RL_DIR = MODELS_DIR / "gpt2_rl"
 
 # ---------- Module 3: bigram model ----------
 corpus = [
@@ -120,6 +124,24 @@ if EBM_PATH.exists():
     ebm_epochs = ebm_checkpoint.get("epochs")
 
 
+# ---------- Module 9 activity: GPT-2 fine-tuned for question answering ----------
+# openai-community/gpt2 (124M parameters: 12 decoder blocks, d_model 768, 12 heads, BPE vocabulary 50,257),
+# loaded with AutoModelForCausalLM and fully fine-tuned on Nectar questions (train_llm_sft.py).
+# Prompt template: "Question: {question}\nAnswer:"
+llm_tokenizer = llm_sft = None
+if LLM_SFT_DIR.exists():
+    llm_tokenizer = AutoTokenizer.from_pretrained(LLM_SFT_DIR)
+    llm_sft = AutoModelForCausalLM.from_pretrained(LLM_SFT_DIR).float().eval()
+
+# ---------- Assignment 5: the same GPT-2 post-trained with reinforcement learning ----------
+# Starts from the fine-tuned model above and is trained with REINFORCE + GRPO group baseline + KL penalty
+# (train_llm_rl.py) so that answers start with START_PHRASE and end with END_PHRASE, while refusing
+# exactly the questions the fine-tuned model refused.
+llm_rl = None
+if LLM_RL_DIR.exists():
+    llm_rl = AutoModelForCausalLM.from_pretrained(LLM_RL_DIR).float().eval()
+
+
 # ---------- Request schemas ----------
 class TextGenerationRequest(BaseModel):
     start_word: str
@@ -151,6 +173,14 @@ class EBMGenerationRequest(BaseModel):
     step_size: float = Field(10.0, gt=0, le=100, description="Langevin step size (gradient multiplier)")
     seed: int | None = Field(None, description="Random seed; the same seed gives the same images")
     scale: int = Field(4, ge=1, le=8, description="Upscaling factor for the returned PNG")
+
+
+class LLMGenerationRequest(BaseModel):
+    start_word: str = Field(..., min_length=1, description="The question for the model",
+                            examples=["How many engines does a canoe have?"])
+    length: int = Field(100, ge=1, le=200, description="Maximum number of new tokens")
+    temperature: float | None = Field(None, gt=0, le=2.0, description="Omit for greedy decoding; set to sample")
+    seed: int | None = Field(None, description="Random seed when sampling")
 
 
 class SimilarityRequest(BaseModel):
@@ -414,4 +444,61 @@ def ebm_info():
             "parameters": sum(p.numel() for p in model.parameters()),
             "layers": _layers(model),
         },
+    }
+
+
+# ---------- Module 9 activity and Assignment 5: GPT-2 question answering ----------
+def _require_llm(model, script):
+    if model is None or llm_tokenizer is None:
+        raise HTTPException(status_code=503, detail=f"Model not available. Run: uv run python {script}, "
+                                                    "or build the Docker image, which downloads it.")
+    return model
+
+
+@app.post("/generate_with_llm")
+def generate_with_llm(request: LLMGenerationRequest):
+    """Module 9 activity: answer a question with GPT-2 fine-tuned on Nectar (greedy by default)."""
+    model = _require_llm(llm_sft, "train_llm_sft.py")
+    generated_text, _ = generate_answer(model, llm_tokenizer, request.start_word, max_new_tokens=request.length,
+                                        temperature=request.temperature, seed=request.seed)
+    return {"generated_text": generated_text}
+
+
+@app.post("/generate_with_rl")
+def generate_with_rl(request: LLMGenerationRequest):
+    """Assignment 5: answer with the RL post-trained GPT-2. The response also reports whether the answer
+    follows the format, checked by the same rule-based verifier that served as the RL reward."""
+    model = _require_llm(llm_rl, "train_llm_rl.py")
+    generated_text, complete = generate_answer(model, llm_tokenizer, request.start_word,
+                                               max_new_tokens=request.length, temperature=request.temperature,
+                                               seed=request.seed)
+    return {"generated_text": generated_text, "format_check": format_check(generated_text, complete)}
+
+
+@app.post("/llm/compare")
+def compare_llms(request: LLMGenerationRequest):
+    """The same question answered by the fine-tuned model (before RL) and the RL model (after RL)."""
+    _require_llm(llm_sft, "train_llm_sft.py")
+    _require_llm(llm_rl, "train_llm_rl.py")
+    result = {"question": request.start_word, "required_format": {"start": START_PHRASE, "end": END_PHRASE}}
+    for name, model in [("before_rl", llm_sft), ("after_rl", llm_rl)]:
+        text, complete = generate_answer(model, llm_tokenizer, request.start_word, max_new_tokens=request.length,
+                                         temperature=request.temperature, seed=request.seed)
+        result[name] = {"generated_text": text, "format_check": format_check(text, complete)}
+    return result
+
+
+@app.get("/llm/info")
+def llm_info():
+    """The loaded language models and the format taught with RL."""
+    _require_llm(llm_sft, "train_llm_sft.py")
+    return {
+        "base_model": "openai-community/gpt2",
+        "parameters": sum(p.numel() for p in llm_sft.parameters()),
+        "prompt_template": "Question: {question}\nAnswer:",
+        "fine_tuned": "Module 9 activity: full fine-tuning on Nectar question-answer pairs (/generate_with_llm)",
+        "rl_post_trained": None if llm_rl is None else
+        "Assignment 5: cold start, then REINFORCE with GRPO group baseline and KL penalty; rule-based reward for "
+        "the format, with the fine-tuned model's refusals kept (/generate_with_rl)",
+        "required_format": {"start": START_PHRASE, "end": END_PHRASE},
     }

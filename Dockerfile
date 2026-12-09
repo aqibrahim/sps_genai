@@ -21,6 +21,13 @@ COPY pyproject.toml uv.lock README.md /code/
 # Install dependencies (spaCy model, CPU-only PyTorch, ...) exactly as locked
 RUN uv sync --frozen
 
+# The trained GPT-2 models (Module 9 activity and Assignment 5, ~250 MB each) are too large for git,
+# so they are published as GitHub release assets and downloaded into the image here
+ARG LLM_RELEASE_URL=https://github.com/aqibrahim/sps_genai/releases/download/llm-models-v1
+RUN mkdir -p /code/models && for m in gpt2_sft gpt2_rl; do \
+        curl -fsSL "$LLM_RELEASE_URL/$m.tar" | tar -x -C /code/models || exit 1; \
+    done
+
 # Copy the application code, the helper library and the trained model weights
 COPY ./helper_lib /code/helper_lib
 COPY ./app /code/app
