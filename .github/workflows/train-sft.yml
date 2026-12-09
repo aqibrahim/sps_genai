@@ -1,0 +1,60 @@
+# Module 9 activity: fine-tune GPT-2 on Nectar (CPU, GitHub-hosted runner) and publish the model as a
+# release asset (too large for git). Runs when the train-sft branch is pushed.
+name: Train LLM - fine-tuning (Module 9)
+
+on:
+  push:
+    branches: [train-sft]
+
+permissions:
+  contents: write
+
+jobs:
+  sft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Lock dependencies (adds transformers) and push uv.lock
+        run: |
+          uv lock
+          if ! git diff --quiet uv.lock; then
+            git add uv.lock && git commit -m "Update uv.lock: add transformers" && git push
+          fi
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Fine-tune GPT-2 (log snapshots pushed to branch llm-logs-sft every 5 minutes)
+        run: |
+          mkdir -p llm_out
+          (while sleep 300; do bash .github/scripts/push_logs.sh llm-logs-sft || true; done) &
+          set -o pipefail
+          uv run --with datasets python train_llm_sft.py 2>&1 | tee llm_out/sft_log.txt
+      - name: Publish the log and metrics
+        if: always()
+        run: |
+          mkdir -p llm_out
+          cp models/llm_sft_metrics.json models/llm_prompts.json llm_out/ 2>/dev/null || true
+          echo "${{ job.status }}" > llm_out/STATUS
+          bash .github/scripts/push_logs.sh llm-logs-sft
+      - name: Commit metrics and prompts to the branch
+        run: |
+          git pull --rebase
+          git add -f models/llm_sft_metrics.json models/llm_prompts.json
+          git commit -m "Module 9 activity: GPT-2 fine-tuning results" && git push
+      - name: Upload the model to the GitHub release
+        run: |
+          tar -cf gpt2_sft.tar -C models gpt2_sft
+          gh release view llm-models-v1 >/dev/null 2>&1 || gh release create llm-models-v1 --target main \
+            --title "Trained GPT-2 models (Module 9 activity and Assignment 5)" \
+            --notes "gpt2_sft.tar: GPT-2 fine-tuned on Nectar Q&A (Module 9 activity). gpt2_rl.tar: the same model post-trained with RL (Assignment 5). Downloaded automatically by the Dockerfile."
+          gh release upload llm-models-v1 gpt2_sft.tar --clobber
+          echo "uploaded" > llm_out/RELEASE
+          bash .github/scripts/push_logs.sh llm-logs-sft

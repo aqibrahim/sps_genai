@@ -1,0 +1,57 @@
+# Assignment 5: RL post-training of the fine-tuned GPT-2 (CPU, GitHub-hosted runner); the model is published
+# as a release asset. Runs when the train-rl branch is pushed.
+name: Train LLM - RL post-training (Assignment 5)
+
+on:
+  push:
+    branches: ['train-rl*']
+
+permissions:
+  contents: write
+
+jobs:
+  rl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Unit tests for the verifier and the RL step
+        run: uv run --with pytest pytest -q tests/test_llm.py
+      - name: Download the fine-tuned model (Module 9 activity) from the release
+        run: gh release download llm-models-v1 --pattern gpt2_sft.tar --output - | tar -x -C models
+      - name: Download the checkpoint to continue from (if rl_init.txt names one)
+        run: |
+          if [ -f rl_init.txt ]; then
+            mkdir -p init && gh release download llm-models-v1 --pattern "$(cat rl_init.txt)" --output - | tar -x -C init
+          fi
+      - name: RL post-training (log snapshots pushed to branch llm-logs-<branch> every 5 minutes)
+        run: |
+          mkdir -p llm_out
+          ARGS=$(cat rl_args.txt 2>/dev/null || true)
+          echo "train_llm_rl.py $ARGS" > llm_out/ARGS
+          (while sleep 300; do bash .github/scripts/push_logs.sh llm-logs-${GITHUB_REF_NAME} || true; done) &
+          set -o pipefail
+          eval "uv run --with matplotlib python train_llm_rl.py $ARGS" 2>&1 | tee llm_out/rl_log.txt
+      - name: Publish the log and results
+        if: always()
+        run: |
+          mkdir -p llm_out
+          cp models/llm_rl_metrics.json models/llm_rl_examples.json docs/screenshots/llm_rl_training_curves.png llm_out/ 2>/dev/null || true
+          echo "${{ job.status }}" > llm_out/STATUS
+          bash .github/scripts/push_logs.sh llm-logs-${GITHUB_REF_NAME}
+      - name: Upload the model to the GitHub release
+        run: |
+          tar -cf "${GITHUB_REF_NAME}.tar" -C models gpt2_rl
+          gh release upload llm-models-v1 "${GITHUB_REF_NAME}.tar" --clobber
+          echo "uploaded" > llm_out/RELEASE
+          bash .github/scripts/push_logs.sh llm-logs-${GITHUB_REF_NAME}

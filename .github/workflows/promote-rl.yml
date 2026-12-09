@@ -1,0 +1,24 @@
+# Publishes the chosen RL run's model as gpt2_rl.tar, the asset the Dockerfile downloads.
+# Runs when the promote-rl branch is pushed; promote.txt names the run's asset (e.g. train-rl-b.tar).
+name: Publish the selected RL model
+
+on:
+  push:
+    branches: [promote-rl]
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          ASSET=$(cat promote.txt)
+          gh release download llm-models-v1 --pattern "$ASSET" --output gpt2_rl.tar
+          gh release upload llm-models-v1 gpt2_rl.tar --clobber
+          mkdir -p llm_out && echo "promoted $ASSET" > llm_out/RELEASE
+          bash .github/scripts/push_logs.sh llm-logs-promote

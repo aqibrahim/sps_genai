@@ -4,8 +4,12 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   tests:
@@ -16,6 +20,8 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Install dependencies from uv.lock
         run: uv sync --frozen
+      - name: Download the trained GPT-2 models from the release
+        run: bash scripts/download_llm_models.sh
       - name: Run test suite
         run: uv run --with pytest pytest -v
 
@@ -61,6 +67,19 @@ jobs:
           echo "--- Assignment 4: POST /ebm/generate (Langevin must lower the energy)"
           curl -sf -X POST http://127.0.0.1:8000/ebm/generate -H "Content-Type: application/json" \
             -d '{"num_images": 4, "steps": 100, "seed": 42}' | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['mean_energy_after'] < d['mean_energy_before']; print('energy', d['mean_energy_before'], '->', d['mean_energy_after'])"
+          echo "--- Module 9: POST /generate_with_llm"
+          curl -sf -X POST http://127.0.0.1:8000/generate_with_llm -H "Content-Type: application/json" \
+            -d '{"start_word": "How many engines does a canoe have?", "length": 100}'
+          echo
+          echo "--- Assignment 5: POST /generate_with_rl"
+          curl -sf -X POST http://127.0.0.1:8000/generate_with_rl -H "Content-Type: application/json" \
+            -d '{"start_word": "How many engines does a canoe have?", "length": 100}' \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['generated_text']); print('format check:', d['format_check']); assert d['format_check']['follows_format']"
+          echo "--- Assignment 5: POST /llm/compare and GET /llm/info"
+          curl -sf -X POST http://127.0.0.1:8000/llm/compare -H "Content-Type: application/json" \
+            -d '{"start_word": "How long do camels live for?"}' \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); print(json.dumps(d, indent=1)); assert d['after_rl']['format_check']['follows_format']"
+          curl -sf http://127.0.0.1:8000/llm/info
           echo "--- Module 6/7: POST /generate_with_rnn"
           curl -sf -X POST http://127.0.0.1:8000/generate_with_rnn -H "Content-Type: application/json" \
             -d '{"start_word": "the count", "length": 20, "seed": 1}'
@@ -75,3 +94,21 @@ jobs:
       - name: Container logs
         if: always()
         run: docker logs api
+
+  report:
+    # Publishes the result to the ci-status branch (a machine-readable copy of the badge)
+    name: Publish CI status
+    needs: [tests, docker]
+    if: always() && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Push status
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir status && cd status && git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          printf '{"commit": "%s", "tests": "%s", "docker": "%s"}\n' "${{ github.sha }}" "${{ needs.tests.result }}" "${{ needs.docker.result }}" > status.json
+          git add status.json && git commit -qm "CI status for ${{ github.sha }}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/ci-status
